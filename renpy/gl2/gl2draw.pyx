@@ -1028,6 +1028,10 @@ cdef class GL2Draw:
         else:
             x, y, w, h = self.drawable_viewport
 
+            if renpy.rata:
+                # UNFLUCK (tricky!)
+                y = self.drawable_size[1] - int(y) - int(h)
+
         glViewport(x, y, w, h)
 
         # Clear the screen.
