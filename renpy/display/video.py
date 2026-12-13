@@ -193,7 +193,11 @@ def get_movie_texture(channel, mask_channel=None, side_mask=False, mipmap=None):
 
     if surf is not None:
         renpy.display.render.mutated_surface(surf)
-        tex = renpy.display.draw.load_texture(surf, True, {"mipmap": mipmap})
+        properties = {"mipmap": mipmap}
+        if renpy.rata and not side_mask and not mask_channel:
+            # MBG: Unmasked Rata movie frames are opaque, so skip per-pixel premultiplication.
+            properties["opaque"] = True
+        tex = renpy.display.draw.load_texture(surf, True, properties)
         texture[channel] = tex
         new = True
     else:

@@ -451,14 +451,16 @@ cdef class GLTexture(GL2Model):
 
         # special state which says to premultiply on loading
         # UNFLUCK: also, this does a flip internally
-        glPixelStorei(8888, 8888) 
+        # (note: opaque movie frames only need the flip.)
+        cdef GLint pixel_store_mode = 8889 if self.properties.get("opaque", False) else 8888
+        glPixelStorei(pixel_store_mode, pixel_store_mode)
 
         # normal bitmap loading
         glPixelStorei(GL_UNPACK_ROW_LENGTH, s.pitch // 4)
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, self.width, self.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, s.pixels)
 
         # remove premultiply hack
-        glPixelStorei(8888, 0)
+        glPixelStorei(pixel_store_mode, 0)
 
         # mipmap
         self.mipmap_texture(premultiplied, self.width, self.height, self.properties)
