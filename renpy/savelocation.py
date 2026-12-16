@@ -113,18 +113,19 @@ class FileLocation(object):
 
         renpy.util.expose_directory(self.directory)
 
-        # Try to write a test file.
-        try:
-            fn = os.path.join(self.directory, "text.txt")
+        self.active = True
 
-            with open(fn, "w") as f:
-                f.write("Test.")
+        # saves always work for us
+        if not (getattr(renpy, "rata", False) and self.directory == "/saves"):
+            try:
+                fn = os.path.join(self.directory, "text.txt")
 
-            os.unlink(fn)
+                with open(fn, "w") as f:
+                    f.write("Test.")
 
-            self.active = True
-        except Exception:
-            self.active = False
+                os.unlink(fn)
+            except Exception:
+                self.active = False
 
         # A map from slotname to the mtime of that slot.
         self.mtimes = { }
