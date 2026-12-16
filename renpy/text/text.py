@@ -39,8 +39,14 @@ from renpy.text.emoji_trie import emoji, UNQUALIFIED
 
 from renpy.gl2.gl2polygon import Polygon
 
-#MBG - apparently this isn't needed (right now?)
-#from _renpybidi import log2vis, WRTL, RTL, ON # @UnresolvedImport
+try:
+    from _ratapy import bidi_order as _rata_bidi_order
+except ImportError:
+    _rata_bidi_order = None
+    try:
+        from _renpybidi import log2vis, WRTL, RTL, ON
+    except ImportError:
+        log2vis = None
 
 BASELINE = -65536
 
@@ -347,6 +353,11 @@ class TextSegment(object):
             return [ ]
 
         fo = font.get_font(self.font, self.size, self.bold, self.italic, 0, self.antialias, self.vertical, self.hinting, layout.oversample, self.shaper, self.instance, self.axis)
+        # Paragraph direction has already been resolved. Some fonts have
+        # visible outlines on LRM and RLM even at zero advance. Keep those
+        # controls out of the glyph list and the typewriter animation.
+        if u"\u200e" in s or u"\u200f" in s:
+            s = s.replace(u"\u200e", u"").replace(u"\u200f", u"")
         rv = fo.glyphs(s)
 
         # Apply kerning to the glyphs.
@@ -756,10 +767,11 @@ class Layout(object):
                 # segment.
                 p = self.thaic90_paragraph(p)
 
-            # RTL - apply RTL to the text of each segment, then
-            # reverse the order of the segments in each paragraph.
+            # Layout needs visual order. Pauses and timed reveals need
+            # the original sequence, even across a change of font.
+            reading_order = []
             if renpy.config.rtl:
-                p, rtl = self.rtl_paragraph(p)
+                p, rtl = self.rtl_paragraph(p, reading_order)
             else:
                 rtl = False
 
@@ -776,19 +788,26 @@ class Layout(object):
             for ts, s in p:
                 glyphs = ts.glyphs(s, self)
 
-                t = (ts, glyphs)
-                seg_glyphs.append(t)
-                par_seg_glyphs.append(t)
+                seg_glyphs.append((ts, glyphs))
                 par_glyphs.extend(glyphs)
                 all_glyphs.extend(glyphs)
 
-            # RTL - Reverse each line, segment, so that we can use LTR
-            # linebreaking algorithms.
+            if reading_order:
+                # Keep the visual positions for wrapping. Visit source runs
+                # in order for {_start}, {_end} and typewriter timing.
+                logical = []
+                for _, run, backwards in sorted(reading_order):
+                    ts, glyphs = seg_glyphs[run]
+                    logical.append((ts, glyphs[::-1] if backwards else glyphs))
+                seg_glyphs = logical
+            par_seg_glyphs.extend(seg_glyphs)
+
             if rtl:
                 par_glyphs.reverse()
-                seg_glyphs.reverse()
-                for ts, glyphs in seg_glyphs:
-                    glyphs.reverse()
+                if not reading_order:
+                    seg_glyphs.reverse()
+                    for ts, glyphs in seg_glyphs:
+                        glyphs.reverse()
 
             self.paragraph_glyphs.append(list(par_glyphs))
 
@@ -848,7 +867,11 @@ class Layout(object):
                 else:
                     gt = ts.assign_times(gt, glyphs)
 
-            index = textsupport.assign_index(index, par_glyphs)
+            if reading_order:
+                for ts, glyphs in seg_glyphs:
+                    index = textsupport.assign_index(index, glyphs)
+            else:
+                index = textsupport.assign_index(index, par_glyphs)
 
             # RTL - Reverse the glyphs in each line, back to RTL order,
             # now that we have lines.
@@ -1572,7 +1595,7 @@ class Layout(object):
         return rv
 
 
-    def rtl_paragraph(self, p):
+    def rtl_paragraph(self, p, reading_order=None):
         """
         Given a paragraph (a list of segment, text tuples) handles
         RTL and ligaturization. This returns the reversed RTL paragraph,
@@ -1580,6 +1603,40 @@ class Layout(object):
         True if this is an rtl paragraph.
         """
 
+        if _rata_bidi_order is not None:
+            # Inline images and reveal markers occupy one position apiece.
+            # Preserve their original empty strings in the returned segments.
+            text = u"".join(value or u"\ufffc" for _, value in p)
+            order = _rata_bidi_order(text)
+            if order is None:
+                return p, False
+            rtl, indices = order
+            owners = [i for i, (_, value) in enumerate(p) for _ in range(len(value) or 1)]
+            visual = []
+            previous = None
+            low = high = -1
+            for pos, mirror, pair in indices:
+                index = owners[pos]
+                segment, value = p[index]
+                # One font run may hold both a Latin name and its surrounding
+                # punctuation. Split when the source offsets jump. A Python 2
+                # surrogate pair occupies two adjacent positions.
+                if index != previous or (pos != low - 1 and pos - pair != high + 1):
+                    visual.append([segment, [], pos, pos])
+                    previous = index
+                low, high = pos - pair, pos
+                visual[-1][3] = pos
+                if value:
+                    visual[-1][1].append(chr(mirror) if mirror else text[pos-pair:pos+1])
+            result = []
+            for ts, chars, first, last in visual:
+                if reading_order is not None:
+                    reading_order.append((first, len(result), first > last))
+                result.append((ts, u"".join(chars)))
+            return result, bool(rtl)
+
+        if log2vis is None:
+            raise RuntimeError("Bidirectional text requires _ratapy.bidi_order or _renpybidi.")
         direction = ON
 
         l = [ ]
