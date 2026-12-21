@@ -47,6 +47,7 @@ void RPS_set_pan(int channel, float pan, float delay);
 void RPS_set_secondary_volume(int channel, float vol2, float delay);
 
 
+double RPS_video_pts(int channel);
 int RPS_video_ready(int channel);
 PyObject *RPS_read_video(int channel);
 void RPS_sample_surfaces(PyObject *rgb, PyObject *rgba);

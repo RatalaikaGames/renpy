@@ -87,6 +87,7 @@ int media_read_audio(struct MediaState *is, Uint8 *stream, int len);
 int media_video_ready(struct MediaState *ms);
 SDL_Surface *media_read_video(struct MediaState *ms);
 
+double media_video_pts(struct MediaState *ms);
 double media_duration(struct MediaState *ms);
 void media_wait_ready(struct MediaState *ms);
 
@@ -1204,6 +1205,19 @@ PyObject *RPS_read_video(int channel) {
     	return Py_None;
     }
 
+}
+
+double RPS_video_pts(int channel) {
+    double rv = -1.0;
+    struct Channel *c;
+    BEGIN();
+    if (check_channel(channel)) return rv;
+    c = &channels[channel];
+    ALTENTER();
+    if (c->playing) rv = media_video_pts(c->playing);
+    ALTEXIT();
+    error(SUCCESS);
+    return rv;
 }
 
 int RPS_video_ready(int channel) {

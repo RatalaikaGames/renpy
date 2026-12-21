@@ -229,6 +229,10 @@ def cython(name, source=[], libs=[], includes=[], compile_if=True, define_macros
 
     # Figure out what it depends on.
     deps = [ fn ]
+    # Cython implicitly includes the matching .pxd in the defining module.
+    declarations = os.path.splitext(fn)[0] + ".pxd"
+    if os.path.exists(declarations):
+        deps.append(declarations)
 
     f = open(fn)
     for l in f:

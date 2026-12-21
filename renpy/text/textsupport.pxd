@@ -45,6 +45,10 @@ cdef class Glyph:
         # The character we use.
         public unsigned int character
 
+        # A shaped cluster can select a ligature or a positioned combining mark.
+        unsigned int glyph_index
+        float x_offset, y_offset
+
         # Controls splitting of this glyph, based on where we are in the
         # the line.
         split_t split

@@ -72,6 +72,7 @@ cdef extern from "renpysound_core.h":
     void RPS_set_secondary_volume(int channel, float vol2, float delay)
 
     void RPS_advance_time()
+    double RPS_video_pts(int channel)
     int RPS_video_ready(int channel)
     object RPS_read_video(int channel)
     void RPS_set_video(int channel, int video)
@@ -309,6 +310,11 @@ def get_volume(channel):
     """
 
     return RPS_get_volume(channel)
+
+def video_pts(int channel):
+    """Return the last displayed frame timestamp in seconds, or -1 before the first frame."""
+    return RPS_video_pts(channel)
+
 
 def video_ready(channel):
     """

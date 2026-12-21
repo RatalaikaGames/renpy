@@ -33,6 +33,9 @@ import traceback
 
 import renpy.config
 
+cdef extern from "rata_shape.h":
+    object rata_shape_run(FT_Face face, object text, int flags)
+
 cdef extern from "ftsupport.h":
     char *freetype_error_to_string(int error)
 
@@ -503,6 +506,22 @@ cdef class FTFont:
 
         rv = [ ]
 
+        shaped = None if self.vertical else rata_shape_run(face, s, self.hinting)
+        if shaped is not None:
+            for cluster, index, advance, dx, dy in shaped:
+                gl = Glyph.__new__(Glyph)
+                gl.character = ord(s[cluster])
+                gl.glyph_index = index
+                gl.ascent = self.ascent
+                gl.line_spacing = self.lineskip
+                gl.advance = advance / 64.0
+                gl.width = gl.advance
+                gl.x_offset = dx / 64.0
+                gl.y_offset = -dy / 64.0
+                gl.draw = True
+                rv.append(gl)
+            return rv
+
         if len_s:
 
             next_min_advance = 0
@@ -520,6 +539,7 @@ cdef class FTFont:
             gl = Glyph.__new__(Glyph)
 
             gl.character = c
+            gl.glyph_index = index
             gl.ascent = self.ascent
             gl.width = cache.width
             gl.line_spacing = self.lineskip
@@ -587,11 +607,11 @@ cdef class FTFont:
             if glyph.character == 0x200b:
                 continue
 
-            index = FT_Get_Char_Index(face, <Py_UNICODE> glyph.character)
+            index = glyph.glyph_index
             cache = self.get_glyph(index)
 
-            bmx = <int> (glyph.x + .5) + cache.bitmap_left
-            bmy = glyph.y - cache.bitmap_top
+            bmx = <int> (glyph.x + .5 + glyph.x_offset) + cache.bitmap_left
+            bmy = <int> (glyph.y + glyph.y_offset) - cache.bitmap_top
 
             if bmx < x:
                 x = bmx
@@ -662,13 +682,13 @@ cdef class FTFont:
             underline_x = x - glyph.delta_x_offset
             underline_end = x + <int> glyph.advance + expand
 
-            index = FT_Get_Char_Index(face, <Py_UNICODE> glyph.character)
+            index = glyph.glyph_index
             cache = self.get_glyph(index)
 
             # with nogil used to be here, but it slowed things down.
 
-            bmx = <int> (x + .5) + cache.bitmap_left
-            bmy = y - cache.bitmap_top
+            bmx = <int> (x + .5 + glyph.x_offset) + cache.bitmap_left
+            bmy = <int> (y + glyph.y_offset) - cache.bitmap_top
 
             if bmx < 0:
                 pxstart = -bmx

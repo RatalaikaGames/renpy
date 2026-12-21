@@ -1719,7 +1719,15 @@ class Jump(Node):
             if not probably_side_effect_free(label):
                 return [ ]
 
-            label = renpy.python.py_eval(label)
+            # During image prediction the caller may not have bound
+            # a label argument yet, or a guarded jump may be unreachable.
+            try:
+                label = renpy.python.py_eval(label)
+            except Exception:
+                return [ ]
+
+            if not renpy.game.script.has_label(label):
+                return [ ]
 
         return [ renpy.game.script.lookup(label) ]
 
