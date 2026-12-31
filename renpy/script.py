@@ -305,7 +305,8 @@ class Script(object):
         if not renpy.config.defer_tl_scripts:
             return True
 
-        if (renpy.game.args.command != "run") or renpy.game.args.compile or renpy.game.args.lint:
+        args = renpy.game.args
+        if args.command != "run" or args.compile or args.lint or args.json_dump:
             return True
 
         parts = fn.split("/")
@@ -1081,6 +1082,17 @@ class Script(object):
             except Exception:
                 pass
 
+    def _lookup_node(self, name):
+        node = self.namemap.get(name)
+        if node is None and renpy.config.defer_tl_scripts and isinstance(name, tuple) and name and isinstance(name[0], str):
+            # Saves and rollback can refer to dialogue in a previously used language.
+            path = name[0].replace("\\", "/")
+            language, separator, _ = ("/" + path).rpartition("/tl/")[2].partition("/")
+            if separator and language in self.translator.languages:
+                renpy.exports.load_language(language)
+                node = self.namemap.get(name)
+        return node
+
     def lookup(self, label):
         """
         Looks up the given label in the game. If the label is not found,
@@ -1093,16 +1105,16 @@ class Script(object):
         label = renpy.config.label_overrides.get(label, label)
         original = label
 
-        rv = self.namemap.get(label, None)
+        rv = self._lookup_node(label)
 
         if (rv is None) and (renpy.config.missing_label_callback is not None):
             label = renpy.config.missing_label_callback(label)
-            rv = self.namemap.get(label, None)
+            rv = self._lookup_node(label)
 
         if rv is None:
             raise ScriptError("could not find label '%s'." % str(original))
 
-        return self.namemap[label]
+        return rv
 
     def has_label(self, label):
         """
@@ -1118,7 +1130,7 @@ class Script(object):
 
         label = renpy.config.label_overrides.get(label, label)
 
-        return label in self.namemap
+        return self._lookup_node(label) is not None
 
     def lookup_or_none(self, label):
         """
