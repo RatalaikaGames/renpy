@@ -127,6 +127,7 @@ class Script(object):
         self.bytecode_dirty = False
 
         self.translator = renpy.translation.ScriptTranslator()
+        self.deferred_translations = { }
         self.init_bytecode()
 
         self.scan_script_files()
@@ -256,6 +257,10 @@ class Script(object):
     def load_script(self):
 
         script_files = self.script_files
+        args = renpy.game.args
+        defer_translations = (args.command == "run" and not (args.compile or args.lint or args.json_dump)
+                              and renpy.loader.loadable_core("defer_translations.txt"))
+        translation_directory = renpy.config.tl_directory + "/"
 
         # Sort script files by filename.
         script_files.sort()
@@ -263,6 +268,12 @@ class Script(object):
         initcode = [ ]
 
         for fn, dir in script_files:  # @ReservedAssignment
+            if defer_translations and fn.startswith(translation_directory):
+                language, separator, _ = fn[len(translation_directory):].partition("/")
+                if separator and language != "None":
+                    self.deferred_translations.setdefault(language, []).append((fn, dir))
+                    continue
+
             # Mitigate "busy script" warning from the browser
             if renpy.emscripten:
                 import emscripten
@@ -283,6 +294,39 @@ class Script(object):
         self.initcode = [ (prio, code) for prio, index, code in initcode ]
 
         self.translator.chain_translates()
+
+    def load_language(self, language):
+        """
+        Loads the translation scripts on first use of a language.
+        """
+
+        files = self.deferred_translations.get(language)
+        if not files:
+            return
+
+        # Translation-only files do not affect the screen analysis cache.
+        initcode = [ ]
+        for fn, directory in files:
+            self.load_appropriate_file(".rpyc", ".rpy", directory, fn, initcode, update_digest=False)
+
+        if renpy.parser.report_parse_errors():
+            raise renpy.game.ParseErrorException()
+
+        self.translator.chain_translates()
+
+        # Ren'Py 7 registers translate strings through init statements.
+        context = renpy.execution.Context(False)
+        context.init_phase = True
+        renpy.game.contexts.append(context)
+        try:
+            for _priority, node in sorted(initcode, key=lambda item: item[0]):
+                context.run(node)
+        finally:
+            context.pop_all_dynamic()
+            renpy.game.contexts.pop()
+
+        self.analyze()
+        del self.deferred_translations[language]
 
     def load_module(self, name):
 
@@ -676,7 +720,7 @@ class Script(object):
 
         return data, stmts
 
-    def load_appropriate_file(self, compiled, source, dir, fn, initcode):  # @ReservedAssignment
+    def load_appropriate_file(self, compiled, source, dir, fn, initcode, update_digest=True):  # @ReservedAssignment
         # This can only be a .rpyc file, since we're loading it
         # from an archive.
 
@@ -689,10 +733,11 @@ class Script(object):
             if data is None:
                 raise Exception("Could not load from archive %s." % (lastfn,))
 
-            f = renpy.loader.load(fn + compiled)
-            f.seek(-hashlib.md5().digest_size, 2)
-            digest = f.read(hashlib.md5().digest_size)
-            f.close()
+            if update_digest:
+                f = renpy.loader.load(fn + compiled)
+                f.seek(-hashlib.md5().digest_size, 2)
+                digest = f.read(hashlib.md5().digest_size)
+                f.close()
 
         else:
 
@@ -778,7 +823,8 @@ class Script(object):
 
         self.finish_load(stmts, initcode, filename=lastfn)
 
-        self.digest.update(digest)
+        if update_digest:
+            self.digest.update(digest)
 
     def init_bytecode(self):
         """
@@ -876,6 +922,17 @@ class Script(object):
             except:
                 pass
 
+    def _lookup_node(self, name):
+        node = self.namemap.get(name)
+        if (node is None and self.deferred_translations and isinstance(name, tuple)
+                and name and isinstance(name[0], basestring)):
+            # Saves and rollback can refer to a node in a previously used language.
+            prefix = "/" + renpy.config.tl_directory + "/"
+            language = ("/" + name[0]).rpartition(prefix)[2].split("/", 1)[0]
+            self.load_language(language)
+            node = self.namemap.get(name)
+        return node
+
     def lookup(self, label):
         """
         Looks up the given label in the game. If the label is not found,
@@ -888,16 +945,16 @@ class Script(object):
         label = renpy.config.label_overrides.get(label, label)
         original = label
 
-        rv = self.namemap.get(label, None)
+        rv = self._lookup_node(label)
 
         if (rv is None) and (renpy.config.missing_label_callback is not None):
             label = renpy.config.missing_label_callback(label)
-            rv = self.namemap.get(label, None)
+            rv = self._lookup_node(label)
 
         if rv is None:
             raise ScriptError("could not find label '%s'." % str(original))
 
-        return self.namemap[label]
+        return rv
 
     def has_label(self, label):
         """
@@ -913,7 +970,7 @@ class Script(object):
 
         label = renpy.config.label_overrides.get(label, label)
 
-        return label in self.namemap
+        return self._lookup_node(label) is not None
 
     def lookup_or_none(self, label):
         """

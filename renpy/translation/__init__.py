@@ -623,6 +623,7 @@ def change_language(language, force=False):
 
     global old_language
 
+    renpy.game.script.load_language(language)
     renpy.game.preferences.language = language
     if old_language == language and not force:
         return
@@ -694,7 +695,8 @@ def known_languages():
     language, None.
     """
 
-    return { i for i in renpy.game.script.translator.languages if i is not None }  # @UndefinedVariable
+    script = renpy.game.script
+    return script.translator.languages.union(script.deferred_translations) - { None }
 
 ################################################################################
 # Detect language
